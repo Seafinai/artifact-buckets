@@ -12,6 +12,7 @@ This folder is the source the server packages. To try it against a local develop
 
 - MCP server `artifact-buckets` (HTTP, OAuth sign-in through the browser).
 - Skill `buckets`: saving, finding, organizing and sharing files.
+- Skill `buckets-apps`: save a Claude artifact or artifact app (files, capabilities, data) as a bundle, and open a bundle again as a new artifact.
 - Skill `buckets-admin`: admin and audit tasks (only works for admins and auditors).
 - Command `/buckets-setup`: connect and check.
 - Command `/artifact-buckets:buckets-open <path or words>`: pull a file into this session (`.buckets/<name>`), work on it with Claude's usual tools, and save it back as a new version. A save is refused if someone else changed the file meanwhile, so nobody's edit is lost.

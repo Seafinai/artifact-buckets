@@ -1,0 +1,24 @@
+{
+  "format": "claude-artifact-app",
+  "format_version": 1,
+  "title": "Site Inspections",
+  "icon": "checklist",
+  "description": "Walk a site with your team: photos, findings, who's on site now, and a report for the team folder.",
+  "entry": "index.html",
+  "contract": "0.2.99",
+  "capabilities": {
+    "db": {},
+    "user": {},
+    "assets": {"upload": "interact"},
+    "artifact": {},
+    "room": {"topics": {"wave": "interact"}},
+    "mcp": {"servers": [{"server": "Artifact Buckets", "tools": ["save_artifact", "list_writable_folders"]}]},
+    "sample": {},
+    "tts": {},
+    "dictation": {},
+    "downloads": true,
+    "desktop": {}
+  },
+  "files": ["index.html"],
+  "data": {"collections": ["findings"]}
+}

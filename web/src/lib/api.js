@@ -16,6 +16,7 @@ async function request(method, url, body, opts = {}) {
   if (method !== 'GET' && session.csrf) headers['X-CSRF-Token'] = session.csrf;
   let payload;
   if (body instanceof FormData) payload = body;
+  else if (body instanceof Blob) { headers['Content-Type'] = body.type || 'application/octet-stream'; payload = body; }
   else if (body !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
   const res = await fetch(url, { method, headers, body: payload, credentials: 'same-origin', signal: opts.signal });
   const type = res.headers.get('content-type') || '';

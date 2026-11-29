@@ -1,0 +1,224 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>*{box-sizing:border-box}body{margin:0}</style></head><body><title>Site Inspections</title>
+<style>
+  :root { --bg:#F6F5F2; --card:#fff; --ink:#1B1C1E; --muted:#6B6E73; --line:#E4E2DC; --accent:#B4531F; --ok:#2F7D4F; --bad:#B23A30; --chip:#EFEDE8; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141517; --card:#1C1D20; --ink:#ECEBE8; --muted:#9A9CA1; --line:#2C2D31; --chip:#26272B; } }
+  body { background:var(--bg); color:var(--ink); font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:880px; margin:0 auto; padding:28px 16px 64px; }
+  header { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+  h1 { font-size:24px; letter-spacing:-.02em; margin:0; }
+  h1 [contenteditable=true] { outline:none; border-bottom:1px dashed var(--line); }
+  .sub { color:var(--muted); margin:4px 0 0; font-size:13px; }
+  .here { display:flex; align-items:center; gap:6px; }
+  .av { width:28px; height:28px; border-radius:50%; display:grid; place-items:center; font-size:11px; font-weight:600; color:#fff; border:2px solid var(--bg); margin-left:-8px; }
+  .av:first-child { margin-left:0; }
+  .here small { color:var(--muted); margin-left:6px; }
+  .tools { display:flex; gap:8px; flex-wrap:wrap; margin:20px 0; }
+  button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:7px 12px; cursor:pointer; }
+  button:hover { border-color:var(--muted); }
+  button.pri { background:var(--ink); color:var(--bg); border-color:var(--ink); }
+  button[hidden] { display:none; }
+  form { display:grid; grid-template-columns:1fr auto auto auto; gap:8px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px; }
+  input[type=text] { font:inherit; border:0; background:transparent; color:var(--ink); padding:6px 8px; outline:none; min-width:0; }
+  label.photo { display:inline-flex; align-items:center; gap:6px; border:1px dashed var(--line); border-radius:8px; padding:6px 10px; color:var(--muted); cursor:pointer; white-space:nowrap; }
+  label.photo input { display:none; }
+  ul { list-style:none; margin:16px 0 0; padding:0; display:grid; gap:10px; }
+  li { display:grid; grid-template-columns:64px 1fr auto; gap:14px; align-items:center; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px; }
+  li img, li .ph { width:64px; height:64px; border-radius:8px; object-fit:cover; background:var(--chip); display:block; }
+  .t { font-weight:600; }
+  .m { color:var(--muted); font-size:12px; }
+  .st { display:flex; gap:4px; }
+  .st button { padding:4px 9px; font-size:12px; border-radius:20px; }
+  .st button.on[data-s=pass] { background:var(--ok); color:#fff; border-color:var(--ok); }
+  .st button.on[data-s=fail] { background:var(--bad); color:#fff; border-color:var(--bad); }
+  .st button.on[data-s=open] { background:var(--chip); }
+  .note { margin-top:16px; background:var(--card); border:1px solid var(--line); border-left:3px solid var(--accent); border-radius:10px; padding:12px 14px; white-space:pre-wrap; }
+  .toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:8px 14px; border-radius:20px; font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; }
+  .toast.on { opacity:1; }
+  .empty { color:var(--muted); text-align:center; padding:28px; border:1px dashed var(--line); border-radius:12px; }
+  @media (max-width:560px) { form { grid-template-columns:1fr auto; } li { grid-template-columns:48px 1fr; } li img, li .ph { width:48px; height:48px; } .st { grid-column:1/-1; } }
+</style>
+<script id="page-state" type="application/json">{"title":"Riverside warehouse walk-through"}</script>
+<main>
+  <header>
+    <div>
+      <h1><span id="title"></span></h1>
+      <p class="sub" id="sub">Findings from today’s walk-through.</p>
+    </div>
+    <div class="here" id="here" aria-label="Who’s here"></div>
+  </header>
+  <div class="tools">
+    <button id="wave" hidden>Ping everyone here</button>
+    <button id="summary" hidden>Summarize findings</button>
+    <button id="read" hidden>Read findings aloud</button>
+    <button id="report" hidden>Save report to a team folder</button>
+    <button id="csv" hidden>Download CSV</button>
+    <button id="install" hidden>Install app</button>
+  </div>
+  <form id="add">
+    <input type="text" id="what" placeholder="What did you find? e.g. Loading dock light out" aria-label="Finding" required>
+    <button type="button" id="mic" hidden aria-label="Dictate">Dictate</button>
+    <label class="photo" id="photoLabel" hidden><input type="file" id="photo" accept="image/*">Add photo</label>
+    <button class="pri">Add</button>
+  </form>
+  <div id="noteBox"></div>
+  <ul id="list"><li class="empty" style="display:block">Loading findings…</li></ul>
+</main>
+<div class="toast" id="toast" role="status"></div>
+<script>
+(async () => {
+  // The page as published, before anything renders, so a rename saves the same page with new state.
+  const SOURCE = '<!doctype html>' + document.documentElement.outerHTML;
+  const STATE = JSON.parse(document.getElementById('page-state').textContent);
+  const $ = (id) => document.getElementById(id);
+  const toast = (t) => { const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2600); };
+  const COLORS = ['#B4531F', '#2F7D4F', '#3B5BA9', '#8A4FB0', '#A0781C'];
+  const color = (s) => COLORS[[...String(s)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
+  const initials = (n) => String(n || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+  $('title').textContent = STATE.title;
+
+  const [db, user, assets, artifact, room, mcp, sample, tts, dictation, downloads, desktop] = await Promise.all(
+    ['db', 'user', 'assets', 'artifact', 'room', 'mcp', 'sample', 'tts', 'dictation', 'downloads', 'desktop'].map((n) => window.claude.use(n)));
+  if (!db) { $('list').innerHTML = '<li class="empty" style="display:block">Sign in to see the findings.</li>'; return; }
+  const me = await user.me();
+  let findings = [];
+
+  // ---- findings (shared data) ----
+  function render() {
+    const ul = $('list'); ul.textContent = '';
+    if (!findings.length) { ul.innerHTML = '<li class="empty" style="display:block">No findings yet. Add the first one above.</li>'; return; }
+    for (const f of findings) {
+      const d = f.data();
+      const li = document.createElement('li');
+      const pic = d.photo ? Object.assign(document.createElement('img'), { src: '/_blob/' + d.photo, alt: '' }) : Object.assign(document.createElement('div'), { className: 'ph' });
+      const body = document.createElement('div');
+      const t = Object.assign(document.createElement('div'), { className: 't', textContent: d.what });
+      const m = Object.assign(document.createElement('div'), { className: 'm', textContent: `${d.by || 'Someone'} · ${new Date(d.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` });
+      body.append(t, m);
+      const st = document.createElement('div'); st.className = 'st';
+      for (const [s, label] of [['open', 'Open'], ['pass', 'OK'], ['fail', 'Fix']]) {
+        const b = Object.assign(document.createElement('button'), { textContent: label, className: d.status === s ? 'on' : '' });
+        b.dataset.s = s;
+        b.onclick = () => db.collection('findings').doc(f.id).update({ status: s }).catch((e) => toast(e.message));
+        st.append(b);
+      }
+      li.append(pic, body, st);
+      ul.append(li);
+    }
+  }
+  const timer = setTimeout(() => { if (!findings.length) render(); }, 10000);
+  db.collection('findings').orderBy('at', 'desc').onSnapshot((s) => { clearTimeout(timer); findings = s.docs; render(); }, (e) => toast(e.message));
+
+  let photoFile = null;
+  if (assets) {
+    $('photoLabel').hidden = false;
+    $('photo').onchange = (e) => { photoFile = e.target.files[0] || null; $('photoLabel').lastChild.textContent = photoFile ? photoFile.name.slice(0, 18) : 'Add photo'; };
+  }
+  $('add').onsubmit = async (e) => {
+    e.preventDefault();
+    const what = $('what').value.trim();
+    if (!what) return;
+    let photo = null;
+    try {
+      if (photoFile && assets) photo = (await assets.upload(photoFile)).id;
+      await db.collection('findings').add({ what, photo, status: 'open', by: me.name, at: Date.now() });
+      $('what').value = ''; photoFile = null; $('photo').value = ''; $('photoLabel').lastChild.textContent = 'Add photo';
+    } catch (err) { toast(err.message || 'Couldn’t add that'); }
+  };
+
+  // ---- the page saves itself: editors rename the inspection ----
+  if (artifact && me.canEdit) {
+    const h = $('title');
+    h.contentEditable = 'true'; h.title = 'Click to rename';
+    h.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); h.blur(); } };
+    h.onblur = async () => {
+      const title = h.textContent.trim();
+      if (!title || title === STATE.title) { h.textContent = STATE.title; return; }
+      const json = JSON.stringify({ ...STATE, title }).replace(/</g, '\\u003c');
+      const html = SOURCE.replace(/(<script id="page-state" type="application\/json">)[\s\S]*?(<\/script>)/, `$1${json}$2`);
+      try { await artifact.publish(html); } catch (err) { h.textContent = STATE.title; if (err.code !== 'conflict') toast(err.message); }
+    };
+  }
+
+  // ---- who's here, and a ping ----
+  if (room) {
+    room.presence({ name: me.name });
+    room.onPeers(({ peers }) => {
+      const here = $('here'); here.textContent = '';
+      const seen = new Map();
+      for (const p of peers) seen.set(p.by, p);
+      for (const p of seen.values()) {
+        const n = p.presence.name || 'Someone';
+        here.append(Object.assign(document.createElement('span'), { className: 'av', textContent: initials(n), title: p.isMe ? `${n} (you)` : n, style: `background:${color(n)}` }));
+      }
+      here.append(Object.assign(document.createElement('small'), { textContent: seen.size === 1 ? 'Just you' : `${seen.size} here now` }));
+    });
+    room.on('wave', (m) => toast(`${m.data && m.data.name || 'Someone'} pinged everyone`));
+    $('wave').hidden = false;
+    $('wave').onclick = () => room.emit('wave', { name: me.name }).then(() => toast('Pinged'), (e) => toast(e.message));
+  }
+
+  const asText = () => findings.map((f) => { const d = f.data(); return `- [${d.status}] ${d.what} (${d.by})`; }).join('\n');
+
+  // ---- ask Claude ----
+  if (sample) {
+    $('summary').hidden = false;
+    $('summary').onclick = async () => {
+      const box = $('noteBox'); box.className = 'note'; box.textContent = 'Thinking…';
+      try {
+        const r = await sample(`Summarize these site inspection findings for a facilities manager in three short sentences. Lead with what needs fixing.\n\n${asText()}`,
+          { modelTier: 'quick', onText: ({ text }) => { box.textContent = text; } });
+        box.textContent = r.text;
+      } catch (e) { box.textContent = e.code === 'rate_limited' ? 'Claude is busy. Try again in a minute.' : (e.message || 'Claude couldn’t answer'); }
+    };
+  }
+
+  // ---- read aloud ----
+  if (tts) {
+    $('read').hidden = false;
+    $('read').onclick = () => {
+      const open = findings.map((f) => f.data()).filter((d) => d.status !== 'pass');
+      tts.speak(open.length ? `${open.length} findings need attention. ` + open.map((d) => d.what).join('. ') : 'Everything checks out.').catch(() => {});
+    };
+  }
+
+  // ---- dictation ----
+  if (dictation) {
+    $('mic').hidden = false;
+    dictation.onFinal(({ text }) => { $('what').value = ($('what').value + ' ' + text).trim(); });
+    dictation.onState(({ state }) => { $('mic').textContent = state === 'listening' ? 'Stop' : 'Dictate'; });
+    $('mic').onclick = () => (dictation.active() ? dictation.stop() : dictation.start()).catch((e) => { if (e.code !== 'not_granted') toast(e.message); else $('mic').hidden = true; });
+  }
+
+  // ---- Artifact Buckets' own tools: save a report into a team folder ----
+  if (mcp) {
+    $('report').hidden = false;
+    $('report').onclick = async () => {
+      try {
+        const buckets = await mcp.server('Artifact Buckets');
+        const folders = await buckets.list_writable_folders({});
+        const team = (folders.folders || folders).map((f) => f.path || f).find((p) => p.startsWith('/shared/')) || (folders.folders || folders)[0].path;
+        const name = `inspection-${new Date().toISOString().slice(0, 10)}.md`;
+        await buckets.save_artifact({ folder: team, name, content: `# ${STATE.title}\n\n${asText()}\n` });
+        toast(`Saved ${name} to ${team}`);
+      } catch (e) { toast(e.message || 'Couldn’t save the report'); }
+    };
+  }
+
+  // ---- downloads ----
+  if (downloads) {
+    $('csv').hidden = false;
+    $('csv').onclick = () => {
+      const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const rows = [['Finding', 'Status', 'By', 'When'], ...findings.map((f) => { const d = f.data(); return [d.what, d.status, d.by, new Date(d.at).toISOString()]; })];
+      downloads.save({ filename: 'site-inspection.csv', data: new Blob([rows.map((r) => r.map(q).join(',')).join('\n')], { type: 'text/csv' }) }).catch(() => {});
+    };
+  }
+
+  // ---- install as its own app ----
+  if (desktop && (await desktop.install.state()) === 'available') {
+    $('install').hidden = false;
+    $('install').onclick = () => desktop.install.request().catch(() => {});
+  }
+})();
+</script>
+</body></html>

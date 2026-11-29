@@ -153,7 +153,33 @@ def setup_info() -> dict[str, Any]:
     }
     if c:
         info.update(connect_lines(c[1]))
+    info["web"] = web_info(private_ca=c is not None)
     return info
+
+
+def web_info(private_ca: bool) -> dict[str, Any]:
+    """Claude on the web, desktop and mobile connect from Anthropic's servers, so they need this server at a public
+    https address with a certificate from a public authority. Say why not, when we can tell it won't work."""
+    import ipaddress
+    from urllib.parse import urlparse
+    base = config.settings.base_url
+    u = urlparse(base)
+    host = (u.hostname or "").lower()
+    why = None
+    if not config.settings.claude_web:
+        why = "off"
+    elif u.scheme != "https":
+        why = "http"
+    else:
+        try:
+            ip = ipaddress.ip_address(host)
+            why = "ip" if not ip.is_global else None
+        except ValueError:
+            if "." not in host or host.endswith((".local", ".lan", ".internal", ".home.arpa", ".localdomain", ".corp")):
+                why = "private_name"
+        if why is None and private_ca:
+            why = "self_signed"
+    return {"url": f"{base}/mcp", "ready": why is None, "why": why}
 
 
 def _plain_http(request: Request) -> Response | None:
@@ -270,7 +296,7 @@ claude plugin install {PLUGIN}@{MARKETPLACE}
 ```
 
 If the marketplace is already there, run `claude plugin marketplace update {MARKETPLACE}` instead of adding it.
-The plugin has an MCP server entry pointing at {base}/mcp, two skills (`buckets`, `buckets-admin`), two
+The plugin has an MCP server entry pointing at {base}/mcp, three skills (`buckets`, `buckets-apps`, `buckets-admin`), two
 commands (`/artifact-buckets:buckets-setup`, `/artifact-buckets:buckets-open`) and one background hook. The hook runs the plugin's sync script
 (`sync/sync.sh` or `sync/sync.ps1`) when a session starts and after each reply; until this computer is
 connected with syncing on, it exits straight away and does nothing.

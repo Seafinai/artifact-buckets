@@ -87,6 +87,17 @@ class Settings:
     # (for example a web-based client) must be listed here, comma-separated, or registration is refused.
     oauth_redirect_hosts: tuple[str, ...] = field(default_factory=lambda: tuple(
         h.strip().lower() for h in os.environ.get("AB_OAUTH_REDIRECT_HOSTS", "").split(",") if h.strip()))
+    # Claude on the web, desktop and mobile (claude.ai custom connectors) signs in through Claude's own hosted
+    # callback. On by default: that one exact address is allowed, nothing else on claude.ai. Off: AB_CLAUDE_WEB=false.
+    claude_web: bool = field(default_factory=lambda: _bool("AB_CLAUDE_WEB", True))
+    # Lets apps opened in the web app ask Claude (the `sample` capability). Off unless an admin sets a key;
+    # calls are billed to that key and limited per person per hour.
+    anthropic_api_key: str = field(default_factory=lambda: os.environ.get("AB_ANTHROPIC_API_KEY", ""))
+    app_sample_model: str = field(default_factory=lambda: os.environ.get("AB_APP_SAMPLE_MODEL", "claude-opus-5-5"))
+    app_sample_per_hour: int = field(default_factory=lambda: _int("AB_APP_SAMPLE_PER_HOUR", 60))
+    # Dictation in apps uses the browser's own speech recognition, which in Chrome and Edge sends the audio to
+    # the browser maker's servers. Off unless an admin turns it on.
+    app_dictation: bool = field(default_factory=lambda: _bool("AB_APP_DICTATION", False))
 
     def dev_key(self) -> None:
         """Development only: with no AB_SECRET_KEY and no secure cookies, make a key fresh for this run,

@@ -10,6 +10,7 @@
   import RoleTag from '../lib/RoleTag.svelte';
   import ShareDialog from '../lib/ShareDialog.svelte';
   import Versions from '../lib/Versions.svelte';
+  import AppTile from '../lib/AppTile.svelte';
 
   const me = session.user.username;
   const home = `/users/${me}`;
@@ -214,6 +215,7 @@
         <Icon name="search" style="position:absolute;left:12px;top:10px;color:var(--faint)" />
         <input class="field" type="search" placeholder="Search in this folder" bind:value={q} oninput={onSearch} style="padding-left:36px" />
       </label>
+      {#if listing?.app}<a class="btn pri" href={`/app?path=${encodeURIComponent(path)}`}><Icon name="play" />Open app</a>{/if}
       {#if canShare}<button class="btn" onclick={() => (dialog = { kind: 'share', path, folder: true })}><Icon name="share" />Share</button>{/if}
       {#if folderEditable}
         <div class="fm">
@@ -229,7 +231,7 @@
       {/if}
       {#if canEdit}
         <button class="btn" onclick={() => { nameInput = ''; dialog = { kind: 'mkdir' }; }}><Icon name="folderPlus" />New folder</button>
-        <button class="btn pri" onclick={() => (drop = !drop)}><Icon name="upload" />Upload</button>
+        <button class="btn" class:pri={!listing?.app} onclick={() => (drop = !drop)}><Icon name="upload" />Upload</button>
       {/if}
     </div>
   </header>
@@ -291,8 +293,8 @@
         <div class="scroll-x"><div style="min-width:520px">
           <div class="grid head"><span class="th">Name</span><span class="th">Saved by</span><span class="th">From</span><span class="th" style="text-align:right">Size</span><span class="th" style="text-align:right">Modified</span></div>
           {#each folders as f (f.path)}
-            <button class="grid rowbtn" onclick={() => open(f.path)} title={f.name}>
-              <span class="row" style="gap:12px;min-width:0"><span class="fi"><Icon name="folder" /></span><span class="nm">{f.name}</span></span>
+            <button class="grid rowbtn" onclick={() => (f.app ? navigate(`/app?path=${encodeURIComponent(f.path)}`) : open(f.path))} title={f.app ? `Open the ${f.name} app` : f.name}>
+              <span class="row" style="gap:12px;min-width:0">{#if f.app}<AppTile title={f.app.title} icon={f.app.icon} size={30} /><span class="nm">{f.app.title}</span><span class="tag amber" style="height:20px;font-size:11px">App</span>{:else}<span class="fi"><Icon name="folder" /></span><span class="nm">{f.name}</span>{/if}</span>
               <span></span><span></span><span></span><span></span>
             </button>
           {/each}

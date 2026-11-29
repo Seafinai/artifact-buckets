@@ -175,6 +175,44 @@ class OAuthCode(Base):
     used: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class AppState(Base):
+    """An app bundle (a folder with a Claude artifact app's artifact.json) that has been opened in the web app.
+    Keyed by the manifest's file row, so the app keeps its data when its folder is moved or renamed."""
+    __tablename__ = "app_state"
+    file_id: Mapped[int] = mapped_column(ForeignKey("files.id", ondelete="CASCADE"), primary_key=True)
+    rev: Mapped[int] = mapped_column(Integer, default=0)  # goes up on every data change; views poll it
+    seeded_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class AppDoc(Base):
+    """One document in an app's shared database, as the app's `db` capability sees it."""
+    __tablename__ = "app_docs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("app_state.file_id", ondelete="CASCADE"), index=True)
+    collection: Mapped[str] = mapped_column(String(1024), index=True)
+    doc_id: Mapped[str] = mapped_column(String(200))
+    data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_by: Mapped[int | None] = mapped_column(Integer)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    __table_args__ = (UniqueConstraint("file_id", "collection", "doc_id"),)
+
+
+class UploadSlot(Base):
+    """A file Claude is sending out of band (the MCP files extension): reserved when the save is accepted,
+    filled by one PUT, and used once by the retry that saves it. Bytes wait in the tree's .staging folder."""
+    __tablename__ = "upload_slots"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    path: Mapped[str] = mapped_column(String(1024))
+    size: Mapped[int] = mapped_column(BigInteger)
+    mime: Mapped[str] = mapped_column(String(255), default="application/octet-stream")
+    sha256: Mapped[str | None] = mapped_column(String(64))
+    state: Mapped[str] = mapped_column(String(16), default="pending")  # pending | stored | used
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime, index=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class WebSession(Base):
     __tablename__ = "web_sessions"
     id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
