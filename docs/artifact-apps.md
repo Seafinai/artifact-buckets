@@ -36,10 +36,22 @@ which checks the person's access on every call:
 | Capability | Here |
 |---|---|
 | `db` | Shared data kept by the server, per app. Kept when the app's folder is moved or renamed; deleted with the app. |
-| `user` | The signed-in person's id and name. |
+| `user` | The signed-in person's id and name, and other people's names by id or search. |
+| `assets` | Files the app stores (photos, PDFs, fonts) go in its `assets/` folder, versioned like any file. Editors add them; everyone can when the app declares `upload: "interact"`. |
+| `artifact` | The app saves itself: a new version of its page, for people who can edit its folder. Everyone who has it open reloads to the new version. |
+| `room` | Who has the app open right now, and short messages between them. Messages only editors can send, unless the app opens a topic to everyone. Nothing is kept. |
+| `mcp` | Artifact Buckets' own tools (list, save, search and so on), with the viewer's own permissions, and only the tools the app lists. Other connectors aren't here. |
+| `sample` | Asking Claude, once an admin sets an Anthropic API key (`AB_ANTHROPIC_API_KEY`). Calls are billed to that key, limited per person per hour (`AB_APP_SAMPLE_PER_HOUR`, 60) and in the audit log. Without a key the app gets `null` and hides the feature. |
+| `tts` | Read aloud with the browser's own voices. |
+| `dictation` | The browser's speech recognition. Off unless an admin sets `AB_APP_DICTATION=true`, because Chrome and Edge send the audio to the browser maker. |
 | `downloads` | Saves the file through the browser. |
+| `desktop` | Only `install`: it opens the same install as the **Install** button. |
 | `permissions` | Reports what's available. |
-| Others (`mcp`, `sample`, `assets` uploads, `desktop`, `room`, ...) | Not available. The app gets `null`, as it would in Claude without that permission. |
+| Others (other connectors, `comments`, `files`, the desktop app's file and terminal access) | Not available. The app gets `null`, as it would in Claude without that permission. |
+
+[`examples/site-inspections`](examples/site-inspections) is a sample app that uses nearly all of them: photos,
+live presence, a ping, a report saved to a team folder, a summary from Claude, read aloud, dictation and a page that
+renames itself.
 
 ## Saving and opening, from Claude Code
 

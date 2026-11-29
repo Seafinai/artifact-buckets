@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import audit, fs, paths
+from . import audit, config, fs, paths
 from .db import AppDoc, AppState, File, Grant, User, utcnow
 from .errors import BadRequest, Conflict, Forbidden, NotFound, TooLarge
 from .perms import Actor, role_for
@@ -88,6 +88,7 @@ def parse_manifest(raw: bytes) -> dict[str, Any] | None:
         "description": str(m.get("description") or "")[:400],
         "icon": str(m.get("icon") or "")[:40],
         "entry": entry, "files": files, "capabilities": sorted(k for k in caps if isinstance(k, str))[:20],
+        "config": {k: v for k, v in caps.items() if isinstance(k, str) and isinstance(v, dict)},
         "collections": cols, "assets": assets, "contract": str(m.get("contract") or "")[:32], "source_url": url,
     }
 
@@ -180,7 +181,9 @@ def launch(db: Session, actor: Actor, folder: str) -> dict[str, Any]:
     db.commit()
     u = actor.user
     return {
-        **info(db, f, m, role), "url": f"/app/{token}/{m['entry']}",
+        **info(db, f, m, role), "url": f"/app/{token}/{m['entry']}", "page": page_version(db, f, m),
+        "config": m["config"],
+        "env": {"sample": bool(config.settings.anthropic_api_key), "dictation": config.settings.app_dictation},
         "me": {"id": user_key(u), "name": u.display_name or u.username, "email": u.email},
     }
 
@@ -246,14 +249,21 @@ def _resolve(actor: Actor, path: str, want: str) -> tuple[str, str | None]:
     return "/".join(parts), None
 
 
-def _app(db: Session, actor: Actor, app_id: int) -> tuple[File, str, AppState]:
+def app_by_id(db: Session, actor: Actor, app_id: int, cap: str | None = None) -> tuple[File, dict[str, Any], str]:
+    """The app, its manifest and the person's role on its folder; NotFound unless they can open it,
+    Forbidden if `cap` is given and the app doesn't declare that capability."""
     f = db.get(File, app_id)
     role = role_for(db, actor, paths.parent(f.path)) if f is not None else None
-    m = _manifest(f) if role else None
+    m = _manifest(f) if (f is not None and role) else None
     if f is None or role is None or m is None:
         raise NotFound("No app here, or you do not have access")
-    if "db" not in m["capabilities"]:
-        raise Forbidden("This app doesn't keep data")
+    if cap and cap not in m["capabilities"] and not (cap == "artifact" and "self" in m["capabilities"]):
+        raise Forbidden(f"This app doesn't declare {cap}")
+    return f, m, role
+
+
+def _app(db: Session, actor: Actor, app_id: int) -> tuple[File, str, AppState]:
+    f, m, role = app_by_id(db, actor, app_id, "db")
     return f, role, _state(db, f, m)
 
 
@@ -263,10 +273,17 @@ def _doc_out(d: AppDoc | None, doc_id: str) -> dict[str, Any]:
     return {"id": d.doc_id, "exists": True, "data": d.data, "version": d.version}
 
 
+def page_version(db: Session, f: File, m: dict[str, Any]) -> int:
+    e = fs.file_row(db, paths.join(paths.parent(f.path), *m["entry"].split("/")))
+    return e.version if e else 0
+
+
 def rev(db: Session, actor: Actor, app_id: int) -> dict[str, Any]:
-    _, _, st = _app(db, actor, app_id)
+    """What a running view polls: `rev` moves on every data change, `page` when the app's page is republished."""
+    f, m, _ = app_by_id(db, actor, app_id)
+    st = _state(db, f, m)
     db.commit()
-    return {"rev": st.rev}
+    return {"rev": st.rev, "page": page_version(db, f, m)}
 
 
 def get_doc(db: Session, actor: Actor, app_id: int, path: str) -> dict[str, Any]:
@@ -376,6 +393,8 @@ def serve(db: Session, token: str, rel: str) -> tuple[int, bytes, str]:
         with open(RUNTIME_JS, "rb") as fh:
             return 200, fh.read(), "text/javascript"
     rel = _safe_rel(rel) or ""
+    if rel.startswith("_blob/"):
+        rel = _blob_file(f, m, rel[6:]) or ""
     if rel not in m["files"] and not rel.startswith("assets/"):
         return 404, b"Not part of this app", "text/plain"
     fp = paths.disk(paths.join(paths.parent(f.path), *rel.split("/")))
@@ -387,14 +406,27 @@ def serve(db: Session, token: str, rel: str) -> tuple[int, bytes, str]:
     if mime == "application/javascript":
         mime = "text/javascript"
     base = f"/app/{token}/"
-    if mime.startswith(TEXT_TYPES) and m["assets"]:
-        text = body.decode("utf-8", "replace")
-        for a in m["assets"]:
-            text = text.replace(f"/_blob/{a['id']}", base + a["file"])
-        body = text.encode()
+    if mime.startswith(TEXT_TYPES) and b"/_blob/" in body:
+        # Claude serves stored files at /_blob/<id>; here they live in the app's assets/ folder.
+        body = re.sub(rb"(?<![\w/])/_blob/", (base + "_blob/").encode(), body)
     if rel == m["entry"]:
         body = inject_runtime(body, base + RUNTIME)
     return 200, body, mime
+
+
+def _blob_file(f: File, m: dict[str, Any], ref: str) -> str | None:
+    aid = ref.split("/", 1)[0].split(".", 1)[0]
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", aid):
+        return None
+    for a in m["assets"]:
+        if a["id"] == aid:
+            return a["file"]
+    d = paths.disk(paths.join(paths.parent(f.path), "assets"))
+    if os.path.isdir(d):
+        for name in os.listdir(d):
+            if name.split(".", 1)[0] == aid:
+                return f"assets/{name}"
+    return None
 
 
 def inject_runtime(html: bytes, src: str) -> bytes:

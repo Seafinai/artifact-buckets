@@ -55,7 +55,14 @@
   });
 
   // ---- the bridge: the app's frame asks, this page checks and answers -------------------------
-  const code = (e) => (e instanceof ApiError ? ({ 401: 'not_granted', 403: 'not_granted', 404: 'invalid_argument', 409: 'conflict', 413: 'resource_exhausted', 400: 'invalid_argument' }[e.status] || 'unavailable') : 'unavailable');
+  // Server errors read "code: message" where the code is the one Claude's runtime uses; plain HTTP errors map here.
+  function code(e) {
+    if (!(e instanceof ApiError)) return e?.code || 'unavailable';
+    const m = /^([a-z_]+): /.exec(e.message || '');
+    if (m) return m[1];
+    return { 401: 'not_granted', 403: 'not_granted', 404: 'invalid_argument', 409: 'conflict', 413: 'too_large', 429: 'rate_limited', 400: 'invalid_argument', 422: 'invalid_argument' }[e.status] || 'unavailable';
+  }
+  const message = (e) => (e?.message || 'Request failed').replace(/^[a-z_]+: /, '');
   const enc = encodeURIComponent;
   // Plain data only: the page's own state is reactive proxies, which can't cross into the frame.
   const send = (msg) => frame?.contentWindow?.postMessage(JSON.parse(JSON.stringify({ ab: 1, ...msg })), '*');
@@ -77,9 +84,105 @@
         toast(`${app.title} saved ${el.download}`);
         return { status: 'saved' };
       }
+      case 'people': return api.get(`${base}/people`, { ids: (a.ids || []).join(','), q: a.q });
+      case 'assets.upload': return api.post(`${base}/assets`, new Blob([a.data], { type: a.type }));
+      case 'assets.list': return api.get(`${base}/assets`);
+      case 'assets.delete': return api.del(`${base}/assets?ref=${enc(a.ref)}`);
+      case 'artifact.publish': {
+        const r = await api.post(`${base}/publish`, { html: a.html, base: a.base ?? null });
+        app.page = r.page;
+        setTimeout(reload, 150); // every open view reloads to the new version, this one too
+        return r;
+      }
+      case 'mcp.tools': return api.get(`${base}/mcp/tools`);
+      case 'mcp.describe': return api.get(`${base}/mcp/describe`, { server: a.server, tool: a.tool });
+      case 'mcp.call': return api.post(`${base}/mcp/call`, { server: a.server, tool: a.tool, args: a.args || {} });
+      case 'sample.limits': return api.get(`${base}/sample/limits`);
+      case 'sample': return api.post(`${base}/sample`, a);
+      case 'room.sync': return api.post(`${base}/room`, a, { quiet: true });
+      case 'tts.speak': return speak(a);
+      case 'tts.stop': speechSynthesis.cancel(); send({ ev: 'tts', state: 'idle', reason: 'stopped' }); return null;
+      case 'tts.pause': speechSynthesis.pause(); send({ ev: 'tts', state: 'paused' }); return null;
+      case 'tts.resume': speechSynthesis.resume(); send({ ev: 'tts', state: 'speaking' }); return null;
+      case 'tts.rate': ttsRate = clampRate(a.rate); return null;
+      case 'dictation.start': return dictate(a);
+      case 'dictation.stop': return stopDictation();
+      case 'desktop.install.state': return standalone || installed ? 'installed' : installEvt ? 'available' : 'unavailable';
+      case 'desktop.install.request': return requestInstall();
       default: throw new ApiError(400, { message: `Not available here: ${op}` });
     }
   }
+  // Read aloud, with the browser's own voices.
+  let ttsRate = 1;
+  const clampRate = (r) => Math.min(1.5, Math.max(0.7, Number(r) || 1));
+  function speak({ lines, replace }) {
+    if (!('speechSynthesis' in window)) throw { code: 'unavailable', message: 'This browser can’t read aloud' };
+    if (rec) throw { code: 'busy', message: 'Dictation is on' };
+    if (replace) speechSynthesis.cancel();
+    return new Promise((resolve, reject) => {
+      let left = lines.length;
+      if (!left) return resolve(null);
+      lines.forEach((l, i) => {
+        const u = new SpeechSynthesisUtterance(l.text);
+        u.rate = clampRate(l.rate || ttsRate);
+        if (l.language) u.lang = l.language;
+        u.onstart = () => send({ ev: 'tts', state: 'speaking', line: i, id: l.id ?? null });
+        u.onend = () => {
+          if (--left) return;
+          resolve(null);
+          if (!speechSynthesis.speaking && !speechSynthesis.pending) send({ ev: 'tts', state: 'idle', reason: 'completed' });
+        };
+        u.onerror = (e) => { left = -1; reject({ code: e.error === 'interrupted' || e.error === 'canceled' ? 'stopped' : 'upstream_error', message: 'Stopped reading' }); };
+        speechSynthesis.speak(u);
+      });
+    });
+  }
+
+  // Dictation, with the browser's own speech recognition (an admin turns it on).
+  let rec = null;
+  function dictate({ language }) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR || !app.env?.dictation) throw { code: 'unavailable', message: 'Dictation isn’t available here' };
+    if (rec) return null;
+    return new Promise((resolve, reject) => {
+      const r = rec = new SR();
+      r.continuous = true; r.interimResults = true;
+      if (language) r.lang = language;
+      let reason = 'stopped', started = false;
+      send({ ev: 'dictation', kind: 'state', state: 'starting' });
+      r.onstart = () => { started = true; send({ ev: 'dictation', kind: 'state', state: 'listening' }); resolve(null); };
+      r.onresult = (e) => {
+        let partial = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const t = e.results[i][0].transcript;
+          if (e.results[i].isFinal) send({ ev: 'dictation', kind: 'final', text: t.trim() });
+          else partial += t;
+        }
+        if (partial) send({ ev: 'dictation', kind: 'partial', text: partial.trim() });
+      };
+      r.onerror = (e) => {
+        reason = e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'not_granted' : e.error === 'aborted' ? 'viewer_stopped' : e.error === 'no-speech' ? 'stopped' : 'upstream_error';
+        if (!started) reject({ code: reason === 'not_granted' ? 'not_granted' : 'unavailable', message: 'Dictation couldn’t start' });
+      };
+      r.onend = () => { if (rec === r) rec = null; send({ ev: 'dictation', kind: 'state', state: 'idle', reason }); };
+      try { r.start(); } catch (e) { rec = null; reject({ code: 'no_gesture', message: 'Start dictation from a click' }); }
+    });
+  }
+  function stopDictation() {
+    if (!rec) return null;
+    const r = rec;
+    return new Promise((resolve) => { const done = r.onend; r.onend = (e) => { done(e); resolve(null); }; send({ ev: 'dictation', kind: 'state', state: 'finishing' }); r.stop(); });
+  }
+
+  async function requestInstall() {
+    if (standalone || installed) return 'installed';
+    if (!installEvt) { dialog = 'install'; return 'unavailable'; }
+    installEvt.prompt();
+    const r = await installEvt.userChoice.catch(() => null);
+    if (r?.outcome === 'accepted') { installEvt = null; return 'installed'; }
+    return 'cancelled';
+  }
+
   async function write(p) {
     const r = await p;
     if (r?.rev) { rev = r.rev; send({ ev: 'rev', rev }); }
@@ -91,27 +194,31 @@
     const m = e.data;
     if (!m || m.ab !== 1 || typeof m.op !== 'string') return;
     if (m.op === 'hello') {
-      send({ ev: 'hello', info: { me: app.me, role: app.role, capabilities: app.capabilities } });
+      send({ ev: 'hello', info: { me: app.me, role: app.role, capabilities: app.capabilities, config: app.config || {}, page: app.page,
+        env: { sample: !!app.env?.sample, tts: 'speechSynthesis' in window, dictation: !!(app.env?.dictation && (window.SpeechRecognition || window.webkitSpeechRecognition)) } } });
       return;
     }
     handle(m.op, m.args || {}).then(
       (result) => send({ id: m.id, ok: true, result }),
-      (err) => send({ id: m.id, ok: false, error: { code: code(err), message: err?.message || 'Request failed' } }),
+      (err) => send({ id: m.id, ok: false, error: { code: code(err), message: message(err), ...(err?.body?.text ? { text: err.body.text } : {}) } }),
     );
   }
 
-  // Changes other people make reach the app within a few seconds.
+  // Changes other people make reach the app within a few seconds: new data, or a newly saved version of the app.
+  const watches = $derived(!!app && ['db', 'artifact', 'self'].some((c) => app.capabilities.includes(c)));
   $effect(() => {
-    if (!app || !app.capabilities.includes('db')) return;
+    if (!watches) return;
     const t = setInterval(async () => {
       if (document.hidden) return;
       try {
         const r = await api.get(`/api/apps/${app.id}/rev`, null, { quiet: true });
+        if (r.page !== app.page) { app.page = r.page; reload(); return; }
         if (r.rev !== rev) { rev = r.rev; send({ ev: 'rev', rev }); }
       } catch { /* offline for a moment */ }
     }, 2500);
     return () => clearInterval(t);
   });
+  $effect(() => () => { if ('speechSynthesis' in window) speechSynthesis.cancel(); rec?.abort(); });
 
   const canEdit = $derived(app && RANK[app.role] >= 2);
   const owner = $derived(app?.role === 'owner');

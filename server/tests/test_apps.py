@@ -67,7 +67,8 @@ def test_open_serves_sandboxed_files_with_runtime(app, make_user):
     body = r.text
     base = o["url"].rsplit("/", 1)[0]
     assert body.index("__runtime.js") < body.index("app.js")
-    assert f'{base}/assets/logo.svg' in body and "/_blob/" not in body
+    assert f'"{base}/_blob/0123456789abcdef0123456789abcdef"' in body
+    assert anon.get(f"{base}/_blob/0123456789abcdef0123456789abcdef").headers["content-type"].startswith("image/svg+xml")
     assert anon.get(f"{base}/app.js").status_code == 200
     assert anon.get(f"{base}/__runtime.js").text.lstrip().startswith("// Artifact Buckets runtime")
     assert anon.get(f"{base}/assets/logo.svg").status_code == 200

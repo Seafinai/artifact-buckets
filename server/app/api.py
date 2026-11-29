@@ -13,9 +13,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import accounts, acl, apps, audit, claude_dist, config, directory, fs, mcp, paths, routing, storage, zfs
+from . import accounts, acl, app_caps, apps, audit, claude_dist, config, directory, fs, mcp, paths, routing, storage, zfs
 from .db import Audit, File, Folder, Grant, Group, Membership, RoutingRule, Token, User, get_setting, new_session, set_setting, utcnow
-from .errors import BadRequest, Forbidden, NotFound, TooManyAttempts, Unauthorized
+from .errors import BadRequest, Forbidden, NotFound, TooLarge, TooManyAttempts, Unauthorized
 from .oauth import set_session_cookie
 from .perms import Actor, role_for
 from .security import SESSION_COOKIE, consteq, create_web_session, end_web_session, issue_token, load_web_session, \
@@ -940,6 +940,78 @@ def apps_doc_write(app_id: int, body: DocWrite, actor: Actor = Depends(current),
 @router.delete("/apps/{app_id}/doc")
 def apps_doc_delete(app_id: int, path: str, actor: Actor = Depends(current), db: Session = Depends(get_db)):
     return apps.delete_doc(db, actor, app_id, path)
+
+
+class PublishBody(BaseModel):
+    html: str
+    base: int | None = None
+
+
+class McpCall(BaseModel):
+    server: str
+    tool: str
+    args: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/apps/{app_id}/assets")
+async def apps_asset_upload(app_id: int, request: Request, actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    buf = bytearray()
+    async for chunk in request.stream():
+        buf += chunk
+        if len(buf) > app_caps.MAX_ASSET:
+            raise TooLarge("too_large: Files can be up to 20 MB")
+    data = bytes(buf)
+    return app_caps.assets_upload(db, actor, app_id, data, request.headers.get("content-type", ""))
+
+
+@router.get("/apps/{app_id}/assets")
+def apps_assets(app_id: int, actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    return app_caps.assets_list(db, actor, app_id)
+
+
+@router.delete("/apps/{app_id}/assets")
+def apps_asset_delete(app_id: int, ref: str, actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    return app_caps.assets_delete(db, actor, app_id, ref)
+
+
+@router.post("/apps/{app_id}/publish")
+def apps_publish(app_id: int, body: PublishBody, actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    return app_caps.publish(db, actor, app_id, body.html, body.base)
+
+
+@router.get("/apps/{app_id}/mcp/tools")
+def apps_mcp_tools(app_id: int, actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    return app_caps.mcp_list(db, actor, app_id)
+
+
+@router.get("/apps/{app_id}/mcp/describe")
+def apps_mcp_describe(app_id: int, server: str, tool: str, actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    return app_caps.mcp_describe(db, actor, app_id, server, tool)
+
+
+@router.post("/apps/{app_id}/mcp/call")
+def apps_mcp_call(app_id: int, body: McpCall, request: Request, actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    return app_caps.mcp_call(db, actor, app_id, body.server, body.tool, body.args)
+
+
+@router.get("/apps/{app_id}/sample/limits")
+def apps_sample_limits(app_id: int, actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    return app_caps.sample_limits(db, actor, app_id)
+
+
+@router.post("/apps/{app_id}/sample")
+def apps_sample(app_id: int, body: dict[str, Any], actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    return app_caps.sample(db, actor, app_id, body)
+
+
+@router.post("/apps/{app_id}/room")
+def apps_room(app_id: int, body: dict[str, Any], actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    return app_caps.room_sync(db, actor, app_id, body)
+
+
+@router.get("/apps/{app_id}/people")
+def apps_people(app_id: int, ids: str = "", q: str = "", actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    return app_caps.people(db, actor, app_id, ids=[i for i in ids.split(",") if i] or None, q=q)
 
 
 app_router = APIRouter()
