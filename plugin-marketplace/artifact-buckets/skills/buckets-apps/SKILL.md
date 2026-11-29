@@ -68,7 +68,8 @@ Leave `data` or `assets` out when there are none. Paths in `files` are the publi
    found later. The folder is the one the person named, else
    `/users/<name>/apps/` (find `<name>` with `list_folder` and no path). Use a short kebab-case `<app-name>` from
    the title. Saving an existing bundle again makes new versions of its files; nothing is lost.
-7. Tell the person the folder path and the link, and that anyone who can open that folder can open the app.
+7. Tell the person the folder path and the link. The app now shows under **Apps** in the Artifact Buckets web app,
+   where anyone who can open that folder can run it, share it and install it.
 
 ## Opening an app from Buckets
 

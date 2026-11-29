@@ -159,6 +159,7 @@ def create_app() -> FastAPI:
     app.include_router(mcp.router)
     app.include_router(api.router)
     app.include_router(api.preview_router)
+    app.include_router(api.app_router)
 
     static = os.path.realpath(config.settings.static_dir)
 

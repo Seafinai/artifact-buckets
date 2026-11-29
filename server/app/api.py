@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import accounts, acl, audit, claude_dist, config, directory, fs, mcp, paths, routing, storage, zfs
+from . import accounts, acl, apps, audit, claude_dist, config, directory, fs, mcp, paths, routing, storage, zfs
 from .db import Audit, File, Folder, Grant, Group, Membership, RoutingRule, Token, User, get_setting, new_session, set_setting, utcnow
 from .errors import BadRequest, Forbidden, NotFound, TooManyAttempts, Unauthorized
 from .oauth import set_session_cookie
@@ -159,7 +159,12 @@ def me(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
 
 @router.get("/fs/list")
 def fs_list(path: str = "/", actor: Actor = Depends(current), db: Session = Depends(get_db)):
-    return fs.list_folder(db, actor, path)
+    out = fs.list_folder(db, actor, path)
+    for f in out["folders"]:
+        if f.get("role") and (badge := apps.app_badge(db, f["path"])):
+            f["app"] = badge
+    out["app"] = apps.app_badge(db, out["path"]) if out.get("role") else None
+    return out
 
 
 @router.get("/fs/meta")
@@ -877,6 +882,85 @@ def folder_settings(body: FolderSettings, actor: Actor = Depends(current), db: S
     audit.log(db, actor, "folder.settings", p, **body.model_dump(exclude={"path"}))
     db.commit()
     return {"path": p, "quota_bytes": fo.quota_bytes, "keep_versions": fo.keep_versions}
+
+
+# ---- Claude artifact apps -------------------------------------------------------------
+
+class AppPath(BaseModel):
+    path: str
+
+
+class DocWrite(BaseModel):
+    path: str
+    data: dict[str, Any]
+    merge: bool = False
+    if_version: int | None = None
+
+
+@router.get("/apps")
+def apps_list(actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    return {"apps": apps.list_apps(db, actor)}
+
+
+@router.get("/apps/open")
+def apps_open(path: str, actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    return apps.launch(db, actor, path)
+
+
+@router.get("/apps/manifest")
+def apps_manifest(path: str, actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    return JSONResponse(apps.web_manifest(db, actor, path), media_type="application/manifest+json")
+
+
+@router.post("/apps/save-data")
+def apps_save_data(body: AppPath, actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    return apps.save_data(db, actor, body.path)
+
+
+@router.get("/apps/{app_id}/rev")
+def apps_rev(app_id: int, actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    return apps.rev(db, actor, app_id)
+
+
+@router.get("/apps/{app_id}/doc")
+def apps_doc(app_id: int, path: str, actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    return apps.get_doc(db, actor, app_id, path)
+
+
+@router.get("/apps/{app_id}/docs")
+def apps_docs(app_id: int, collection: str, actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    return apps.list_docs(db, actor, app_id, collection)
+
+
+@router.put("/apps/{app_id}/doc")
+def apps_doc_write(app_id: int, body: DocWrite, actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    return apps.write_doc(db, actor, app_id, body.path, body.data, merge=body.merge, if_version=body.if_version)
+
+
+@router.delete("/apps/{app_id}/doc")
+def apps_doc_delete(app_id: int, path: str, actor: Actor = Depends(current), db: Session = Depends(get_db)):
+    return apps.delete_doc(db, actor, app_id, path)
+
+
+app_router = APIRouter()
+
+
+@app_router.get("/app-icon.svg")
+def app_icon(t: str = "", i: str = ""):
+    return Response(apps.icon_svg(t, i), media_type="image/svg+xml",
+                    headers={"Cache-Control": "public, max-age=86400", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"})
+
+
+@app_router.get("/app/{token}/{rel:path}")
+def app_file(token: str, rel: str):
+    # The frame has an opaque origin, so the session cookie doesn't come with these requests: the signed
+    # link (bound to the person and the app, checked again on every request) is the authority.
+    with new_session() as db:
+        status, body, mime = apps.serve(db, token, rel)
+    headers = {"Content-Security-Policy": apps.FRAME_CSP, "X-Frame-Options": "SAMEORIGIN",
+               "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+               "Cache-Control": "private, no-cache", "Cross-Origin-Resource-Policy": "cross-origin"}
+    return Response(body, status_code=status, media_type=mime, headers=headers)
 
 
 # ---- preview (sandboxed) -------------------------------------------------------------------

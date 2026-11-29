@@ -24,15 +24,17 @@
   import Audit from './pages/Audit.svelte';
   import Link from './pages/Link.svelte';
   import Welcome from './pages/Welcome.svelte';
+  import Apps from './pages/Apps.svelte';
+  import AppRun from './pages/AppRun.svelte';
 
   const PUBLIC = ['/login'];
   const PAGES = {
     '/files': [Files, 'all'], '/view': [Viewer, 'all'], '/trash': [Trash, 'all'], '/incoming': [Incoming, 'all'], '/connect': [Connect, 'all'],
     '/overview': [Overview, 'auditor'], '/users': [Users, 'auditor'], '/groups': [Groups, 'all'], '/storage': [Storage, 'auditor'],
     '/directory': [Directory, 'auditor'], '/smb': [Smb, 'auditor'], '/audit': [Audit, 'auditor'], '/consent': [Consent, 'all'],
-    '/link': [Link, 'all'], '/welcome': [Welcome, 'all'],
+    '/link': [Link, 'all'], '/welcome': [Welcome, 'all'], '/apps': [Apps, 'all'], '/app': [AppRun, 'all'],
   };
-  const FULL = ['/login', '/consent', '/link', '/welcome'];
+  const FULL = ['/login', '/consent', '/link', '/welcome', '/app'];
 
   let pool = $state(null);
   session.load();
@@ -78,6 +80,7 @@
   const nav = $derived([
     { sec: 'Workspace' },
     { href: '/files', label: 'Files', icon: 'folder' },
+    { href: '/apps', label: 'Apps', icon: 'app' },
     { href: '/incoming', label: 'Claude Code saves', icon: 'ingest' },
     { href: '/connect', label: 'Connect Claude', icon: 'link' },
     { href: '/groups', label: session.isAuditor ? 'Groups and access' : 'My groups', icon: 'shield', show: !session.isAuditor },
@@ -111,7 +114,8 @@
   {#if route.path === '/login'}<Login />
   {:else if session.user && route.path === '/consent'}<Consent />
   {:else if session.user && route.path === '/link'}<Link />
-  {:else if session.user && route.path === '/welcome'}<Welcome />{/if}
+  {:else if session.user && route.path === '/welcome'}<Welcome />
+  {:else if session.user && route.path === '/app'}{#key route.query.get('path')}<AppRun />{/key}{/if}
 {:else}
   <div class="shell">
     <aside class="side">

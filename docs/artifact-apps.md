@@ -8,6 +8,39 @@ Claude has no export button for them. Artifact Buckets keeps them as **app bundl
 files, what it's allowed to do, and (if you want) its saved data. Anyone who can open the folder can open the app
 again in Claude, as a new artifact of their own.
 
+## Using apps in Artifact Buckets
+
+Every app bundle shows up under **Apps** in the web app, and as an app (not a plain folder) in **Files**.
+
+- **Open** runs the app right there, with its shared data. Everyone who opens it sees the same data, and changes
+  from other people appear within a few seconds. Data under `data/users/me` stays private to each person.
+- **Share** is the folder's sharing: give a group or a person access to the app's folder (or a team folder above
+  it) and the app appears in their **Apps**. Viewers can use the app and add to its data; Editors can also change
+  its files.
+- **Install** puts the app on the computer as an app of its own, with its own window and icon (Chrome and Edge:
+  **Install** in the address bar; Safari on a Mac: **File**, **Add to Dock**). It opens signed in as that person.
+  Browsers only install apps from an `https` address, so the server needs one ([public-https.md](public-https.md)).
+- **Open in Claude** gives the line to paste into Claude Code, which publishes the app as a Claude artifact. From
+  there, the Claude desktop app's **Install as app** works too.
+- **Save data into its folder** (Editors) writes the app's current data back into `data/<collection>.json`, so the
+  bundle carries it when someone opens it in Claude.
+
+### How an app runs here
+
+The app runs in a sandboxed frame with no origin of its own, so it can't read Artifact Buckets pages or call its
+API, and it can't send data in the background: it may load only its own files and the script libraries Claude
+artifacts may use. Links it opens leave in a new tab, as from any web page. Its files come from a signed link that names the person and the app, lasts 12 hours, and is checked again on
+every request, so it stops working when the person loses access. Everything else goes through the page around it,
+which checks the person's access on every call:
+
+| Capability | Here |
+|---|---|
+| `db` | Shared data kept by the server, per app. Kept when the app's folder is moved or renamed; deleted with the app. |
+| `user` | The signed-in person's id and name. |
+| `downloads` | Saves the file through the browser. |
+| `permissions` | Reports what's available. |
+| Others (`mcp`, `sample`, `assets` uploads, `desktop`, `room`, ...) | Not available. The app gets `null`, as it would in Claude without that permission. |
+
 ## Saving and opening, from Claude Code
 
 The plugin's `buckets-apps` skill does both directions. Ask in plain words:

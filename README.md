@@ -26,7 +26,8 @@ across laptops. Artifact Buckets gives every person and team one place for it: C
   once in the browser. Saves land in the person's project folder, or a team folder when a routing rule says so.
   `/artifact-buckets:buckets-open` pulls a file back into Claude Code to keep working on it.
 - **Artifact apps.** Claude Code saves a Claude artifact, its saved data included, as an app bundle, and opens a
-  bundle again as a new artifact that can be installed from the Claude desktop app. [How](docs/artifact-apps.md)
+  bundle again as a new artifact that can be installed from the Claude desktop app. In the web app, people open,
+  share and install those apps directly, with shared data. [How](docs/artifact-apps.md)
 - **Claude's apps too.** Add it as a custom connector in Claude on the web, desktop or mobile, and Claude saves
   into the same folders from any chat. It needs a public address; a Cloudflare Tunnel gives it one with one command.
 - **Auto-sync.** Optionally copies the files Claude Code already made on a computer into the person's folders.
