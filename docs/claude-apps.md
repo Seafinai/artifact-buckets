@@ -48,3 +48,8 @@ has a different address at every company, so it can't be that listing today. Sou
 So for now, Claude's apps save through `save_artifact`, and the file tools are ready for when Claude (or another
 MCP client) sends files to self-hosted servers. The extension is a draft and Claude's feature is a beta, so
 expect changes on both sides.
+
+## Artifacts and artifact apps
+
+To keep the artifacts Claude publishes, apps with saved data included, and open them again later, see
+[artifact-apps.md](artifact-apps.md).

@@ -296,7 +296,7 @@ claude plugin install {PLUGIN}@{MARKETPLACE}
 ```
 
 If the marketplace is already there, run `claude plugin marketplace update {MARKETPLACE}` instead of adding it.
-The plugin has an MCP server entry pointing at {base}/mcp, two skills (`buckets`, `buckets-admin`), two
+The plugin has an MCP server entry pointing at {base}/mcp, three skills (`buckets`, `buckets-apps`, `buckets-admin`), two
 commands (`/artifact-buckets:buckets-setup`, `/artifact-buckets:buckets-open`) and one background hook. The hook runs the plugin's sync script
 (`sync/sync.sh` or `sync/sync.ps1`) when a session starts and after each reply; until this computer is
 connected with syncing on, it exits straight away and does nothing.
